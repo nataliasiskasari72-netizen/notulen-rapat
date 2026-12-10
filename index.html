@@ -1,0 +1,1933 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NotulaPro AI — Asisten Notulen Rapat Otomatis</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons via CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        navy: {
+                            800: '#1e293b',
+                            900: '#0f172a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+        }
+
+        /* Animasi Gelombang Audio */
+        @keyframes soundWave {
+            0%, 100% { height: 6px; }
+            50% { height: 24px; }
+        }
+        .wave-bar {
+            width: 4px;
+            height: 6px;
+            background-color: #ef4444;
+            border-radius: 9999px;
+            transition: height 0.15s ease;
+        }
+        .recording-active .wave-bar {
+            animation: soundWave 0.8s ease-in-out infinite;
+        }
+        .recording-active .wave-bar:nth-child(2) { animation-delay: 0.15s; }
+        .recording-active .wave-bar:nth-child(3) { animation-delay: 0.3s; }
+        .recording-active .wave-bar:nth-child(4) { animation-delay: 0.45s; }
+        .recording-active .wave-bar:nth-child(5) { animation-delay: 0.2s; }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f8fafc;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Aturan Khusus Cetak / PDF (@media print) */
+        @media print {
+            body {
+                background-color: #ffffff !important;
+                margin: 0;
+                padding: 0;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+            #minutesDocument {
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+            }
+            /* Menghindari pemotongan tabel yang buruk saat dicetak */
+            tr {
+                break-inside: avoid;
+            }
+            textarea, input {
+                border: none !important;
+                resize: none !important;
+                padding: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container (Pengganti alert()) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 no-print pointer-events-none"></div>
+
+    <!-- Modal Konfirmasi Reset (Pengganti confirm()) -->
+    <div id="resetModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
+            <div class="flex items-center gap-3 text-amber-600 mb-3">
+                <div class="p-2 bg-amber-100 rounded-xl">
+                    <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-900">Mulai Rapat Baru?</h3>
+            </div>
+            <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+                Tindakan ini akan menghapus seluruh transkrip rekaman, data peserta, dan hasil ramuan notulen saat ini. Pastikan Anda sudah mengunduh atau menyalin dokumen jika diperlukan.
+            </p>
+            <div class="flex justify-end gap-3">
+                <button onclick="closeResetModal()" class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                    Batal
+                </button>
+                <button onclick="confirmResetApp()" class="px-4 py-2.5 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition shadow-sm">
+                    Ya, Bersihkan Semua
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Konfirmasi Bersihkan Transkrip Rekaman (Pengganti confirm()) -->
+    <div id="clearTranscriptModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
+            <div class="flex items-center gap-3 text-red-600 mb-3">
+                <div class="p-2 bg-red-100 rounded-xl">
+                    <i data-lucide="eraser" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-900">Bersihkan Teks Rekaman?</h3>
+            </div>
+            <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+                Tindakan ini akan menghapus seluruh teks pada kotak transkrip pembicaraan dan mereset durasi waktu ke <strong>00:00:00</strong>. Identitas rapat dan daftar peserta Anda tetap dipertahankan.
+            </p>
+            <div class="flex justify-end gap-3">
+                <button type="button" onclick="closeClearTranscriptModal()" class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                    Batal
+                </button>
+                <button type="button" onclick="confirmClearTranscript()" class="px-4 py-2.5 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition shadow-sm">
+                    Ya, Hapus Rekaman
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Pengaturan Integrasi Google Apps Script / Google Docs -->
+    <div id="gdocsModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 bg-blue-100 text-blue-700 rounded-xl">
+                        <i data-lucide="settings" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">Pengaturan Google Docs</h3>
+                        <p class="text-xs text-slate-500">Hubungkan aplikasi ke Google Apps Script Anda</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeGDocsModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label for="gdocsWebAppUrl" class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                        URL Web App Google Apps Script
+                    </label>
+                    <input type="url" id="gdocsWebAppUrl" placeholder="https://script.google.com/macros/s/.../exec"
+                        class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white outline-none transition">
+                    <p id="gdocsUrlStatusText" class="mt-1.5 text-xs text-slate-500 flex items-center gap-1.5">
+                        <i data-lucide="info" class="w-3.5 h-3.5 text-slate-400"></i>
+                        <span>URL disimpan secara lokal di browser perangkat Anda.</span>
+                    </p>
+                </div>
+
+                <!-- Panduan Ringkas -->
+                <div class="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-600 space-y-1.5">
+                    <p class="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <i data-lucide="help-circle" class="w-4 h-4 text-blue-600"></i>
+                        <span>Cara Mendapatkan URL Web App:</span>
+                    </p>
+                    <ol class="list-decimal pl-5 space-y-1 leading-relaxed">
+                        <li>Buka <strong>script.google.com</strong> dan buat proyek baru dengan kode penerima <code>doPost(e)</code>.</li>
+                        <li>Klik <strong>Terapkan (Deploy) &rarr; Deployment baru</strong>, pilih jenis <strong>Aplikasi web (Web app)</strong>.</li>
+                        <li>Atur akses menjadi <strong>Siapa saja (Anyone)</strong>, lalu klik <strong>Terapkan</strong>.</li>
+                        <li>Salin tautan yang berakhiran <code>/exec</code> dan tempelkan pada kolom di atas.</li>
+                    </ol>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <button type="button" id="btnTestGDocs" onclick="testGDocsConnection()"
+                        class="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5">
+                        <i data-lucide="wifi" class="w-4 h-4 text-blue-600"></i>
+                        <span>Tes Koneksi</span>
+                    </button>
+
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeGDocsModal()"
+                            class="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition">
+                            Tutup
+                        </button>
+                        <button type="button" onclick="saveGDocsUrl()"
+                            class="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition flex items-center gap-1.5">
+                            <i data-lucide="save" class="w-4 h-4"></i>
+                            <span>Simpan URL</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30 no-print shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-emerald-500 flex items-center justify-center shadow-md">
+                    <i data-lucide="file-audio" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-bold text-lg tracking-tight">NotulaPro <span class="text-emerald-400">AI</span></h1>
+                        <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 bg-slate-800 text-slate-300 rounded-full border border-slate-700">v2.0 ID</span>
+                    </div>
+                    <p class="text-xs text-slate-400 hidden sm:block">Sistem Transkripsi & Peramu Notulen Rapat Otomatis</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <span id="autoSaveBadge" class="hidden md:inline-flex items-center gap-1.5 text-xs text-slate-400 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700/80">
+                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>Draft Tersimpan</span>
+                </span>
+                <button type="button" onclick="openGDocsModal()" title="Pengaturan Integrasi Google Docs"
+                    class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition">
+                    <i data-lucide="settings" class="w-4 h-4 text-blue-400"></i>
+                    <span class="hidden sm:inline">Pengaturan Google Docs</span>
+                    <span id="gdocsConnectedDot" class="hidden w-2 h-2 rounded-full bg-emerald-400"></span>
+                </button>
+                <button onclick="openResetModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition">
+                    <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+                    <span>Rapat Baru</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace (2 Columns on Desktop) -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- KOLOM KIRI: Identitas Rapat, Perekam Suara & Transkrip Live (5 Kolom di Desktop) -->
+            <div class="lg:col-span-5 flex flex-col gap-6 no-print">
+
+                <!-- Card 1: Identitas & Metadata Rapat -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                    <div class="px-5 py-4 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between">
+                        <div class="flex items-center gap-2.5">
+                            <div class="p-1.5 bg-blue-100 text-blue-700 rounded-lg">
+                                <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+                            </div>
+                            <h2 class="font-semibold text-slate-800 text-sm sm:text-base">1. Identitas & Peserta Rapat</h2>
+                        </div>
+                        <button type="button" onclick="toggleMetadataCollapse()" id="toggleMetaBtn" class="text-xs font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1">
+                            <span id="toggleMetaText">Sembunyikan</span>
+                            <i data-lucide="chevron-up" id="toggleMetaIcon" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <div id="metadataFormContainer" class="p-5 space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Judul / Agenda Rapat *</label>
+                            <input type="text" id="metaTitle" placeholder="Contoh: Rapat Koordinasi Evaluasi Kinerja Q4"
+                                class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white outline-none transition">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Tanggal Rapat</label>
+                                <input type="date" id="metaDate"
+                                    class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Waktu Mulai</label>
+                                <input type="time" id="metaTime"
+                                    class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Tempat / Media Rapat</label>
+                            <input type="text" id="metaLocation" placeholder="Contoh: Ruang Rapat Utama Lt. 3 / Zoom Meeting"
+                                class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Pimpinan Rapat</label>
+                                <input type="text" id="metaChair" placeholder="Nama Pimpinan Rapat"
+                                    class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Nama Notula</label>
+                                <input type="text" id="metaSecretary" placeholder="Nama Pencatat Notulen"
+                                    class="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                            </div>
+                        </div>
+
+                        <!-- Daftar Peserta Dinamis -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Daftar Peserta Hadir</label>
+                            <div class="flex gap-2 mb-2">
+                                <input type="text" id="participantInput" placeholder="Ketik nama & jabatan peserta, lalu tekan Enter..."
+                                    onkeydown="if(event.key === 'Enter'){ event.preventDefault(); addParticipant(); }"
+                                    class="flex-1 px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                                <button type="button" onclick="addParticipant()"
+                                    class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium rounded-xl transition flex items-center gap-1 shrink-0">
+                                    <i data-lucide="plus" class="w-4 h-4"></i>
+                                    <span>Tambah</span>
+                                </button>
+                            </div>
+                            <div id="participantsList" class="flex flex-wrap gap-1.5 min-h-[32px] p-2 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                                <span class="text-xs text-slate-400 italic py-0.5 px-1">Belum ada peserta ditambahkan.</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Card 2: Perekam Suara & Transkripsi Otomatis Real-Time -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                    <div class="px-5 py-4 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between flex-wrap gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <div class="p-1.5 bg-red-100 text-red-600 rounded-lg">
+                                <i data-lucide="mic" class="w-4 h-4"></i>
+                            </div>
+                            <h2 class="font-semibold text-slate-800 text-sm sm:text-base">2. Perekam Suara & Transkrip Live</h2>
+                        </div>
+                        <button type="button" onclick="loadSampleMeeting()"
+                            class="text-xs font-medium px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg transition flex items-center gap-1">
+                            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                            <span>Simulasi Contoh Rapat</span>
+                        </button>
+                    </div>
+
+                    <div class="p-5 space-y-4">
+                        <!-- Peringatan Kompatibilitas Browser (Muncul otomatis jika tidak didukung) -->
+                        <div id="browserWarning" class="hidden p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2.5">
+                            <i data-lucide="alert-circle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+                            <div>
+                                <p class="font-semibold">Browser Tidak Mendukung Pengenalan Suara Otomatis</p>
+                                <p class="mt-0.5">Gunakan Google Chrome / Microsoft Edge untuk perekaman suara otomatis, atau ketik/tempel teks transkrip secara manual pada kotak di bawah ini.</p>
+                            </div>
+                        </div>
+
+                        <!-- Panel Status Mikrofon, Gelombang Suara & Timer -->
+                        <div id="recorderStatusBox" class="p-4 rounded-xl bg-slate-900 text-white flex items-center justify-between transition-all">
+                            <div class="flex items-center gap-3">
+                                <div id="micPulseRing" class="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center relative">
+                                    <i data-lucide="mic" id="micStatusIcon" class="w-5 h-5 text-slate-400"></i>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span id="recordingStatusLabel" class="text-sm font-semibold text-slate-200">Siap Merekam (id-ID)</span>
+                                    </div>
+                                    <p id="recordingSubStatus" class="text-xs text-slate-400">Klik "Mulai Rekam" saat rapat dimulai</p>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-4">
+                                <!-- Audio Visualizer Bars -->
+                                <div id="audioVisualizer" class="flex items-center gap-1 h-7 px-2">
+                                    <div class="wave-bar"></div>
+                                    <div class="wave-bar"></div>
+                                    <div class="wave-bar"></div>
+                                    <div class="wave-bar"></div>
+                                    <div class="wave-bar"></div>
+                                </div>
+                                <!-- Timer -->
+                                <div class="text-right">
+                                    <span id="recordingTimer" class="font-mono text-lg font-bold tracking-wider text-white">00:00:00</span>
+                                    <span class="block text-[10px] text-slate-400 uppercase">Durasi</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tombol Kontrol Perekaman -->
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <button type="button" id="btnStartRecord" onclick="startRecording()"
+                                class="col-span-2 sm:col-span-2 py-2.5 px-4 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span>
+                                <span>Mulai Rekam</span>
+                            </button>
+
+                            <button type="button" id="btnPauseRecord" onclick="pauseRecording()" disabled
+                                class="py-2.5 px-3 bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-semibold text-sm rounded-xl transition flex items-center justify-center gap-1.5">
+                                <i data-lucide="pause" class="w-4 h-4"></i>
+                                <span>Jeda</span>
+                            </button>
+
+                            <button type="button" id="btnResumeRecord" onclick="resumeRecording()" disabled
+                                class="hidden py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-xl transition flex items-center justify-center gap-1.5">
+                                <i data-lucide="play" class="w-4 h-4"></i>
+                                <span>Lanjut</span>
+                            </button>
+
+                            <button type="button" id="btnStopRecord" onclick="stopRecording()" disabled
+                                class="py-2.5 px-3 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-200 disabled:text-slate-400 text-white font-semibold text-sm rounded-xl transition flex items-center justify-center gap-1.5">
+                                <i data-lucide="square" class="w-4 h-4"></i>
+                                <span>Berhenti</span>
+                            </button>
+                        </div>
+
+                        <!-- Kotak Transkrip Mentah (Bisa Diedit Manual & Menampilkan Interim Real-Time) -->
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5 gap-2">
+                                <label for="rawTranscript" class="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                                    <span>Transkrip Pembicaraan Rapat</span>
+                                    <span class="text-[10px] font-normal normal-case text-slate-400 hidden sm:inline">(Dapat diedit manual)</span>
+                                </label>
+                                <div class="flex items-center gap-2.5 shrink-0">
+                                    <span id="wordCountBadge" class="text-xs font-medium text-slate-500">0 kata</span>
+                                    <button type="button" onclick="openClearTranscriptModal()" title="Bersihkan teks rekaman yang sudah berlalu"
+                                        class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200/80 rounded-lg transition">
+                                        <i data-lucide="eraser" class="w-3 h-3"></i>
+                                        <span>Bersihkan Rekaman</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="relative">
+                                <textarea id="rawTranscript" rows="9"
+                                    placeholder="Suara pembicaraan selama rapat akan muncul otomatis di sini secara real-time... Anda juga dapat mengetik atau menempelkan catatan mentah rapat di sini."
+                                    class="w-full p-3.5 text-sm leading-relaxed text-slate-800 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white outline-none transition"></textarea>
+
+                                <!-- Indikator Teks Sementara (Interim Speech) -->
+                                <div id="interimBox" class="hidden mt-2 p-2.5 bg-blue-50/90 border border-blue-200 rounded-xl text-xs text-blue-800 flex items-center gap-2">
+                                    <span class="inline-block w-2 h-2 rounded-full bg-blue-600 animate-ping shrink-0"></span>
+                                    <span id="interimText" class="italic">Mendengarkan...</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tombol Utama: Selesai & Ramu Notulen Otomatis -->
+                        <button type="button" id="btnGenerateMinutes" onclick="processAndGenerateMinutes()"
+                            class="w-full py-3.5 px-5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-sm sm:text-base rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2.5">
+                            <i data-lucide="wand-2" class="w-5 h-5"></i>
+                            <span>Selesai & Ramu Notulen Otomatis</span>
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- KOLOM KANAN: Hasil Ramuan Notulen Resmi Siap Edit, Ekspor & Cetak (7 Kolom di Desktop) -->
+            <div class="lg:col-span-7 flex flex-col gap-4 print-only-container">
+
+                <!-- Toolbar Aksi Dokumen (Tidak ikut tercetak) -->
+                <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 flex flex-wrap items-center justify-between gap-3 no-print">
+                    <div class="flex items-center gap-2">
+                        <span class="p-1.5 bg-emerald-100 text-emerald-700 rounded-lg">
+                            <i data-lucide="file-check-2" class="w-4 h-4"></i>
+                        </span>
+                        <div>
+                            <h2 class="font-semibold text-slate-800 text-sm">Dokumen Notulen Resmi</h2>
+                            <p class="text-[11px] text-slate-500">Klik teks pada dokumen di bawah untuk menyunting langsung</p>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="copyMinutesToClipboard()"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>Salin Teks</span>
+                        </button>
+                        <button type="button" id="btnSaveGoogleDocs" onclick="saveToGoogleDocs()"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition">
+                            <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i>
+                            <span id="btnSaveGoogleDocsText">Simpan ke Google Docs</span>
+                        </button>
+                        <button type="button" onclick="exportToWordDoc()"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl transition">
+                            <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                            <span>Unduh Word (.doc)</span>
+                        </button>
+                        <button type="button" onclick="window.print()"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl shadow-sm transition">
+                            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                            <span>Cetak / PDF</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Banner Notifikasi Sukses Simpan Google Docs (dengan Tautan Langsung) -->
+                <div id="gdocsResultBanner" class="hidden bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+                    <div class="flex items-start sm:items-center gap-3">
+                        <div class="p-2 bg-indigo-100 text-indigo-700 rounded-xl shrink-0">
+                            <i data-lucide="file-check" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-bold text-indigo-950" id="gdocsResultTitle">Notulen Tersimpan di Google Docs</h4>
+                            <p class="text-xs text-indigo-700 mt-0.5">Dokumen resmi telah dibuat di Google Drive Anda.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 self-end sm:self-center">
+                        <a id="gdocsOpenLink" href="#" target="_blank" rel="noopener noreferrer"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+                            <span>Buka Google Docs</span>
+                            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                        </a>
+                        <button type="button" onclick="document.getElementById('gdocsResultBanner').classList.add('hidden')"
+                            class="p-1.5 text-indigo-400 hover:text-indigo-700 rounded-lg transition" title="Tutup notifikasi">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Loading Overlay saat AI Meramu Notulen -->
+                <div id="aiLoadingBanner" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-5 flex items-center gap-4 no-print">
+                    <div class="w-10 h-10 rounded-full border-4 border-emerald-200 border-t-emerald-600 animate-spin shrink-0"></div>
+                    <div>
+                        <h3 class="font-bold text-emerald-900 text-sm">Sedang Meramu Notulen Rapat Secara Otomatis...</h3>
+                        <p class="text-xs text-emerald-700 mt-0.5">Menganalisis pokok bahasan, poin diskusi, keputusan rapat, dan menyusun tabel tindak lanjut (Action Items).</p>
+                    </div>
+                </div>
+
+                <!-- Kertas Dokumen Notulen Resmi (A4-like Clean Sheet) -->
+                <article id="minutesDocument" class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-6 sm:p-10 space-y-6">
+
+                    <!-- Kop / Header Dokumen Notulen -->
+                    <div class="border-b-2 border-slate-900 pb-5 text-center sm:text-left">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+                            <span class="text-xs font-bold uppercase tracking-widest text-blue-700">NOTULEN RAPAT RESMI</span>
+                            <span id="docStatusBadge" class="inline-block text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 no-print">Draft Belum Diramu</span>
+                        </div>
+                        <h1 id="docTitle" class="text-xl sm:text-2xl font-bold text-slate-900 uppercase tracking-tight">
+                            [JUDUL RAPAT BELUM DIISI]
+                        </h1>
+                    </div>
+
+                    <!-- Tabel Informasi Metadata Rapat -->
+                    <div class="bg-slate-50/80 rounded-xl p-4 border border-slate-200/80 text-xs sm:text-sm">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-y-2.5 gap-x-6">
+                            <div class="flex">
+                                <span class="w-32 font-semibold text-slate-600 shrink-0">Hari / Tanggal</span>
+                                <span class="mr-2 text-slate-400">:</span>
+                                <span id="docDate" class="font-medium text-slate-900">-</span>
+                            </div>
+                            <div class="flex">
+                                <span class="w-32 font-semibold text-slate-600 shrink-0">Waktu</span>
+                                <span class="mr-2 text-slate-400">:</span>
+                                <span id="docTime" class="font-medium text-slate-900">-</span>
+                            </div>
+                            <div class="flex">
+                                <span class="w-32 font-semibold text-slate-600 shrink-0">Tempat / Media</span>
+                                <span class="mr-2 text-slate-400">:</span>
+                                <span id="docLocation" class="font-medium text-slate-900">-</span>
+                            </div>
+                            <div class="flex">
+                                <span class="w-32 font-semibold text-slate-600 shrink-0">Pimpinan Rapat</span>
+                                <span class="mr-2 text-slate-400">:</span>
+                                <span id="docChair" class="font-medium text-slate-900">-</span>
+                            </div>
+                            <div class="flex">
+                                <span class="w-32 font-semibold text-slate-600 shrink-0">Notula</span>
+                                <span class="mr-2 text-slate-400">:</span>
+                                <span id="docSecretary" class="font-medium text-slate-900">-</span>
+                            </div>
+                            <div class="flex">
+                                <span class="w-32 font-semibold text-slate-600 shrink-0">Jumlah Hadir</span>
+                                <span class="mr-2 text-slate-400">:</span>
+                                <span id="docParticipantCount" class="font-medium text-slate-900">0 Orang</span>
+                            </div>
+                        </div>
+
+                        <div class="mt-3 pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row">
+                            <span class="w-32 font-semibold text-slate-600 shrink-0 mb-1 sm:mb-0">Peserta Rapat</span>
+                            <span class="hidden sm:inline mr-2 text-slate-400">:</span>
+                            <div id="docParticipants" class="text-slate-800 font-medium leading-relaxed">-</div>
+                        </div>
+                    </div>
+
+                    <!-- Bagian A: Ringkasan Eksekutif / Pokok Bahasan -->
+                    <section class="space-y-2">
+                        <h3 class="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-1.5">
+                            <span class="w-6 h-6 rounded-md bg-slate-900 text-white text-xs flex items-center justify-center font-bold">A</span>
+                            <span>Ringkasan Eksekutif / Pokok Bahasan</span>
+                        </h3>
+                        <div id="secSummary" contenteditable="true"
+                            class="min-h-[72px] p-3 rounded-xl text-sm text-slate-700 leading-relaxed bg-white hover:bg-slate-50/80 focus:bg-blue-50/30 border border-transparent hover:border-slate-200 focus:border-blue-300 outline-none transition">
+                            <p class="text-slate-400 italic">Ringkasan umum jalannya rapat dan latar belakang pembahasan akan muncul di sini setelah proses peramuan notulen selesai...</p>
+                        </div>
+                    </section>
+
+                    <!-- Bagian B: Poin-Poin Diskusi Utama -->
+                    <section class="space-y-2">
+                        <h3 class="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-1.5">
+                            <span class="w-6 h-6 rounded-md bg-slate-900 text-white text-xs flex items-center justify-center font-bold">B</span>
+                            <span>Poin-Poin Diskusi Utama</span>
+                        </h3>
+                        <div id="secDiscussion" contenteditable="true"
+                            class="min-h-[110px] p-3 rounded-xl text-sm text-slate-700 leading-relaxed bg-white hover:bg-slate-50/80 focus:bg-blue-50/30 border border-transparent hover:border-slate-200 focus:border-blue-300 outline-none transition">
+                            <ul class="list-disc pl-5 space-y-1.5 text-slate-400 italic">
+                                <li>Poin-poin pembahasan penting dari setiap peserta rapat akan dirangkum secara terstruktur di sini...</li>
+                            </ul>
+                        </div>
+                    </section>
+
+                    <!-- Bagian C: Keputusan & Kesepakatan Rapat -->
+                    <section class="space-y-2">
+                        <h3 class="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-1.5">
+                            <span class="w-6 h-6 rounded-md bg-emerald-700 text-white text-xs flex items-center justify-center font-bold">C</span>
+                            <span>Keputusan & Kesepakatan Rapat</span>
+                        </h3>
+                        <div id="secDecisions" contenteditable="true"
+                            class="min-h-[90px] p-3 rounded-xl text-sm text-slate-800 leading-relaxed bg-emerald-50/30 hover:bg-emerald-50/60 focus:bg-blue-50/30 border border-emerald-200/60 focus:border-blue-300 outline-none transition">
+                            <ol class="list-decimal pl-5 space-y-1.5 text-slate-400 italic">
+                                <li>Daftar keputusan final yang disepakati bersama dalam rapat akan tercatat di sini...</li>
+                            </ol>
+                        </div>
+                    </section>
+
+                    <!-- Bagian D: Tindak Lanjut / Action Items -->
+                    <section class="space-y-2.5">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-md bg-blue-700 text-white text-xs flex items-center justify-center font-bold">D</span>
+                                <span>Tindak Lanjut / Action Items</span>
+                            </h3>
+                            <button type="button" onclick="addActionItemRow()"
+                                class="text-xs font-medium text-blue-600 hover:text-blue-800 flex items-center gap-1 no-print">
+                                <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                                <span>Tambah Baris</span>
+                            </button>
+                        </div>
+
+                        <div class="overflow-x-auto rounded-xl border border-slate-300">
+                            <table class="w-full text-left border-collapse text-xs sm:text-sm" id="actionItemsTable">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-800 border-b border-slate-300">
+                                        <th class="py-2.5 px-3 font-bold w-12 text-center border-r border-slate-300">No</th>
+                                        <th class="py-2.5 px-3 font-bold border-r border-slate-300">Rencana Tindak Lanjut</th>
+                                        <th class="py-2.5 px-3 font-bold w-40 border-r border-slate-300">Penanggung Jawab (PIC)</th>
+                                        <th class="py-2.5 px-3 font-bold w-36">Target Waktu</th>
+                                        <th class="py-2.5 px-2 font-bold w-10 text-center no-print"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="actionItemsBody" class="divide-y divide-slate-200">
+                                    <tr>
+                                        <td class="py-2.5 px-3 text-center text-slate-500 border-r border-slate-200">1</td>
+                                        <td contenteditable="true" class="py-2.5 px-3 text-slate-400 italic border-r border-slate-200 outline-none focus:bg-blue-50/40">Belum ada rencana tindak lanjut</td>
+                                        <td contenteditable="true" class="py-2.5 px-3 text-slate-400 italic border-r border-slate-200 outline-none focus:bg-blue-50/40">-</td>
+                                        <td contenteditable="true" class="py-2.5 px-3 text-slate-400 italic outline-none focus:bg-blue-50/40">-</td>
+                                        <td class="py-2.5 px-2 text-center no-print">
+                                            <button type="button" onclick="removeActionRow(this)" class="text-slate-400 hover:text-red-600 transition" title="Hapus baris">
+                                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <!-- Kolom Pengesahan / Tanda Tangan (Tampil rapi saat dicetak / diekspor) -->
+                    <div class="pt-8 mt-6 border-t border-slate-200 grid grid-cols-2 gap-8 text-xs sm:text-sm text-center">
+                        <div>
+                            <p class="text-slate-600 mb-14">Mengetahui,<br><strong class="text-slate-900">Pimpinan Rapat</strong></p>
+                            <p id="signChair" class="font-bold text-slate-900 underline decoration-slate-400 underline-offset-4">( .................................... )</p>
+                        </div>
+                        <div>
+                            <p class="text-slate-600 mb-14">Dibuat oleh,<br><strong class="text-slate-900">Notula Rapat</strong></p>
+                            <p id="signSecretary" class="font-bold text-slate-900 underline decoration-slate-400 underline-offset-4">( .................................... )</p>
+                        </div>
+                    </div>
+
+                </article>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // =========================================================================
+        // 1. INISIALISASI STATE & KONFIGURASI GLOBAL
+        // =========================================================================
+        const STORAGE_KEY = 'notulapro_ai_draft_v2';
+        const GDOCS_URL_STORAGE_KEY = 'notulapro_gdocs_webapp_url';
+        // Tempelkan URL Web App Apps Script (/exec) Anda di dalam tanda kutip di bawah ini
+        // agar otomatis aktif di semua perangkat (HP/Laptop) tanpa perlu pengaturan ulang:
+        const DEFAULT_GDOCS_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbwWl51Rm165BC_uJ1mM_THxPzRn0wTT7qknTFY1ZWhCF-zy_5SJ8Xe4kQ4pDe6aQmXy/exec"; 
+        const apiKey = ""; // API Key disediakan otomatis di lingkungan runtime
+
+        let appState = {
+            title: '',
+            date: '',
+            time: '',
+            location: '',
+            chair: '',
+            secretary: '',
+            participants: [],
+            transcript: '',
+            minutes: {
+                isGenerated: false,
+                summary: '',
+                discussion: [],
+                decisions: [],
+                actionItems: []
+            }
+        };
+
+        // Variabel Perekaman Suara & Timer
+        let recognition = null;
+        let isRecording = false;
+        let isPaused = false;
+        let timerInterval = null;
+        let elapsedSeconds = 0;
+        let processedResultIndices = new Set();
+        let lastCommittedPhrase = '';
+        let lastCommittedTime = 0;
+        const isAndroidDevice = /Android/i.test(navigator.userAgent);
+
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initDefaultDateTime();
+            loadFromLocalStorage();
+            loadGDocsSettings();
+            initSpeechRecognition();
+            bindMetadataInputs();
+            syncDocumentPreview();
+        });
+
+        function initDefaultDateTime() {
+            const now = new Date();
+            const yyyy = now.getFullYear();
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const dd = String(now.getDate()).padStart(2, '0');
+            const hh = String(now.getHours()).padStart(2, '0');
+            const min = String(now.getMinutes()).padStart(2, '0');
+
+            appState.date = `${yyyy}-${mm}-${dd}`;
+            appState.time = `${hh}:${min}`;
+
+            document.getElementById('metaDate').value = appState.date;
+            document.getElementById('metaTime').value = appState.time;
+        }
+
+        // =========================================================================
+        // 2. MANAJEMEN METADATA & PESERTA RAPAT
+        // =========================================================================
+        function toggleMetadataCollapse() {
+            const container = document.getElementById('metadataFormContainer');
+            const textEl = document.getElementById('toggleMetaText');
+            const iconEl = document.getElementById('toggleMetaIcon');
+
+            const isHidden = container.classList.toggle('hidden');
+            textEl.textContent = isHidden ? 'Tampilkan' : 'Sembunyikan';
+            iconEl.setAttribute('data-lucide', isHidden ? 'chevron-down' : 'chevron-up');
+            lucide.createIcons();
+        }
+
+        function bindMetadataInputs() {
+            const fields = [
+                { id: 'metaTitle', key: 'title' },
+                { id: 'metaDate', key: 'date' },
+                { id: 'metaTime', key: 'time' },
+                { id: 'metaLocation', key: 'location' },
+                { id: 'metaChair', key: 'chair' },
+                { id: 'metaSecretary', key: 'secretary' }
+            ];
+
+            fields.forEach(({ id, key }) => {
+                const el = document.getElementById(id);
+                el.addEventListener('input', (e) => {
+                    appState[key] = e.target.value;
+                    syncDocumentPreview();
+                    saveToLocalStorage();
+                });
+            });
+
+            const rawTranscriptEl = document.getElementById('rawTranscript');
+            rawTranscriptEl.addEventListener('input', (e) => {
+                appState.transcript = e.target.value;
+                updateWordCount();
+                saveToLocalStorage();
+            });
+
+            // Auto-save pada bagian dokumen yang diedit manual
+            ['secSummary', 'secDiscussion', 'secDecisions', 'actionItemsBody'].forEach(id => {
+                document.getElementById(id).addEventListener('input', saveToLocalStorage);
+            });
+        }
+
+        function addParticipant() {
+            const input = document.getElementById('participantInput');
+            const val = input.value.trim();
+            if (!val) return;
+
+            appState.participants.push(val);
+            input.value = '';
+            renderParticipants();
+            syncDocumentPreview();
+            saveToLocalStorage();
+        }
+
+        function removeParticipant(index) {
+            appState.participants.splice(index, 1);
+            renderParticipants();
+            syncDocumentPreview();
+            saveToLocalStorage();
+        }
+
+        function renderParticipants() {
+            const container = document.getElementById('participantsList');
+            if (appState.participants.length === 0) {
+                container.innerHTML = `<span class="text-xs text-slate-400 italic py-0.5 px-1">Belum ada peserta ditambahkan.</span>`;
+                return;
+            }
+
+            container.innerHTML = appState.participants.map((person, idx) => `
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 text-slate-700 text-xs font-medium rounded-lg shadow-xs">
+                    <span>${escapeHtml(person)}</span>
+                    <button type="button" onclick="removeParticipant(${idx})" class="text-slate-400 hover:text-red-600 transition" title="Hapus peserta">
+                        <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                </span>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function formatIndonesianDate(isoDate) {
+            if (!isoDate) return '-';
+            try {
+                const [y, m, d] = isoDate.split('-').map(Number);
+                const dateObj = new Date(y, m - 1, d);
+                const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+                const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+                return `${days[dateObj.getDay()]}, ${d} ${months[m - 1]} ${y}`;
+            } catch (e) {
+                return isoDate;
+            }
+        }
+
+        function syncDocumentPreview() {
+            document.getElementById('docTitle').textContent = appState.title.trim() ? appState.title.trim().toUpperCase() : '[JUDUL RAPAT BELUM DIISI]';
+            document.getElementById('docDate').textContent = formatIndonesianDate(appState.date);
+            document.getElementById('docTime').textContent = appState.time ? `${appState.time} WIB — Selesai` : '-';
+            document.getElementById('docLocation').textContent = appState.location.trim() || '-';
+            document.getElementById('docChair').textContent = appState.chair.trim() || '-';
+            document.getElementById('docSecretary').textContent = appState.secretary.trim() || '-';
+            document.getElementById('docParticipantCount').textContent = `${appState.participants.length} Orang`;
+            document.getElementById('docParticipants').textContent = appState.participants.length > 0 ? appState.participants.join(', ') : '-';
+
+            document.getElementById('signChair').textContent = appState.chair.trim() ? `( ${appState.chair.trim()} )` : '( .................................... )';
+            document.getElementById('signSecretary').textContent = appState.secretary.trim() ? `( ${appState.secretary.trim()} )` : '( .................................... )';
+        }
+
+        // =========================================================================
+        // 3. PEREKAMAN SUARA & TRANSKRIPSI REAL-TIME (WEB SPEECH API id-ID)
+        // =========================================================================
+        function initSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                document.getElementById('browserWarning').classList.remove('hidden');
+                return;
+            }
+
+            recognition = new SpeechRecognition();
+            recognition.lang = 'id-ID';
+            // Khusus Android (termasuk Samsung), continuous = false mencegah bug akumulasi transkrip ganda
+            recognition.continuous = !isAndroidDevice;
+            recognition.interimResults = true;
+            recognition.maxAlternatives = 1;
+
+            recognition.onstart = () => {
+                // Reset pelacak indeks setiap kali sesi pengenalan suara baru dimulai
+                processedResultIndices.clear();
+            };
+
+            recognition.onresult = (event) => {
+                if (isPaused) return;
+
+                let interimTranscript = '';
+                let finalTranscriptChunk = '';
+
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    const transcriptPiece = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) {
+                        if (!processedResultIndices.has(i)) {
+                            processedResultIndices.add(i);
+                            finalTranscriptChunk += ' ' + transcriptPiece;
+                        }
+                    } else {
+                        interimTranscript += transcriptPiece;
+                    }
+                }
+
+                const interimBox = document.getElementById('interimBox');
+                const interimText = document.getElementById('interimText');
+
+                if (interimTranscript.trim()) {
+                    interimBox.classList.remove('hidden');
+                    interimText.textContent = interimTranscript;
+                } else {
+                    interimBox.classList.add('hidden');
+                }
+
+                if (finalTranscriptChunk.trim()) {
+                    const normalizedChunk = finalTranscriptChunk.replace(/\s+/g, ' ').trim();
+                    const cleanIncoming = normalizedChunk.toLowerCase().replace(/[.!?]+$/, '');
+                    const now = Date.now();
+
+                    const textarea = document.getElementById('rawTranscript');
+                    const currentVal = textarea.value.trim();
+
+                    // Ambil ekor teks terakhir (maks 180 karakter) untuk mendeteksi pengulangan Samsung/Android
+                    const recentTail = currentVal.slice(-180).toLowerCase().replace(/[.!?]+$/, '').trim();
+
+                    // 1. Cegah frasa identik beruntun atau yang sudah ada persis di akhir transkrip
+                    if (
+                        (cleanIncoming === lastCommittedPhrase && (now - lastCommittedTime) < 5000) ||
+                        (recentTail && recentTail.endsWith(cleanIncoming))
+                    ) {
+                        return;
+                    }
+
+                    // 2. Jika Android mengirim ulang kalimat lama + tambahan kata baru di belakangnya, ambil tambahannya saja
+                    let textToAppend = normalizedChunk;
+                    if (lastCommittedPhrase && cleanIncoming.startsWith(lastCommittedPhrase + ' ')) {
+                        textToAppend = normalizedChunk.slice(lastCommittedPhrase.length).trim();
+                    }
+
+                    if (!textToAppend) return;
+
+                    lastCommittedPhrase = cleanIncoming;
+                    lastCommittedTime = now;
+
+                    const formattedChunk = capitalizeFirstLetter(textToAppend);
+                    const needsPeriod = !/[.!?]$/.test(formattedChunk);
+                    const finalSentence = formattedChunk + (needsPeriod ? '.' : '');
+
+                    textarea.value = currentVal
+                        ? `${currentVal} ${finalSentence}`
+                        : finalSentence;
+
+                    textarea.scrollTop = textarea.scrollHeight;
+                    appState.transcript = textarea.value;
+                    updateWordCount();
+                    saveToLocalStorage();
+                }
+            };
+
+            recognition.onerror = (event) => {
+                if (event.error === 'no-speech' || event.error === 'aborted') return;
+                if (event.error === 'not-allowed') {
+                    showToast('Izin mikrofon ditolak oleh browser. Aktifkan izin mikrofon di pengaturan situs.', 'error');
+                    stopRecording();
+                } else {
+                    showToast(`Gangguan mikrofon (${event.error}). Mencoba memulihkan...`, 'warning');
+                }
+            };
+
+            recognition.onend = () => {
+                // Auto-restart mulus per jeda kalimat pada Android maupun desktop
+                if (isRecording && !isPaused) {
+                    setTimeout(() => {
+                        if (isRecording && !isPaused) {
+                            try {
+                                recognition.start();
+                            } catch (e) {
+                                // Abaikan jika sesi sudah berjalan
+                            }
+                        }
+                    }, isAndroidDevice ? 120 : 0);
+                }
+            };
+        }
+
+        function startRecording() {
+            if (!recognition) {
+                showToast('Browser Anda tidak mendukung Speech Recognition. Silakan ketik transkrip secara manual.', 'warning');
+                return;
+            }
+
+            try {
+                processedResultIndices.clear();
+                lastCommittedPhrase = '';
+                recognition.start();
+                isRecording = true;
+                isPaused = false;
+                startTimer();
+                updateRecorderUIState('recording');
+                showToast('Perekaman & transkripsi suara (id-ID) dimulai.', 'success');
+            } catch (e) {
+                showToast('Mikrofon sedang aktif.', 'info');
+            }
+        }
+
+        function pauseRecording() {
+            if (!isRecording) return;
+            isPaused = true;
+            try { recognition.stop(); } catch (e) {}
+            stopTimer();
+            document.getElementById('interimBox').classList.add('hidden');
+            updateRecorderUIState('paused');
+            showToast('Perekaman dijeda sementara.', 'info');
+        }
+
+        function resumeRecording() {
+            if (!isRecording) return;
+            isPaused = false;
+            try { recognition.start(); } catch (e) {}
+            startTimer();
+            updateRecorderUIState('recording');
+            showToast('Perekaman dilanjutkan kembali.', 'success');
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            isPaused = false;
+            if (recognition) {
+                try { recognition.stop(); } catch (e) {}
+            }
+            stopTimer();
+            document.getElementById('interimBox').classList.add('hidden');
+            updateRecorderUIState('stopped');
+            showToast('Perekaman selesai. Anda dapat langsung meramu notulen.', 'info');
+        }
+
+        function updateRecorderUIState(state) {
+            const btnStart = document.getElementById('btnStartRecord');
+            const btnPause = document.getElementById('btnPauseRecord');
+            const btnResume = document.getElementById('btnResumeRecord');
+            const btnStop = document.getElementById('btnStopRecord');
+            const statusLabel = document.getElementById('recordingStatusLabel');
+            const subStatus = document.getElementById('recordingSubStatus');
+            const visualizer = document.getElementById('audioVisualizer');
+            const micIcon = document.getElementById('micStatusIcon');
+            const micRing = document.getElementById('micPulseRing');
+
+            if (state === 'recording') {
+                btnStart.disabled = true;
+                btnStart.classList.add('opacity-50', 'cursor-not-allowed');
+                btnPause.disabled = false;
+                btnPause.classList.remove('hidden');
+                btnResume.classList.add('hidden');
+                btnStop.disabled = false;
+
+                statusLabel.textContent = 'Merekam Suara...';
+                statusLabel.className = 'text-sm font-bold text-red-400';
+                subStatus.textContent = 'Berbicaralah dengan jelas ke arah mikrofon';
+                visualizer.classList.add('recording-active');
+                micIcon.className = 'w-5 h-5 text-red-500 animate-pulse';
+                micRing.className = 'w-10 h-10 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center relative';
+            } else if (state === 'paused') {
+                btnPause.classList.add('hidden');
+                btnResume.classList.remove('hidden');
+                btnResume.disabled = false;
+
+                statusLabel.textContent = 'Perekaman Dijeda';
+                statusLabel.className = 'text-sm font-bold text-amber-400';
+                subStatus.textContent = 'Klik "Lanjut" untuk meneruskan transkripsi';
+                visualizer.classList.remove('recording-active');
+                micIcon.className = 'w-5 h-5 text-amber-400';
+                micRing.className = 'w-10 h-10 rounded-full bg-amber-500/20 flex items-center justify-center relative';
+            } else {
+                btnStart.disabled = false;
+                btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
+                btnPause.disabled = true;
+                btnPause.classList.remove('hidden');
+                btnResume.classList.add('hidden');
+                btnStop.disabled = true;
+
+                statusLabel.textContent = 'Siap Merekam (id-ID)';
+                statusLabel.className = 'text-sm font-semibold text-slate-200';
+                subStatus.textContent = 'Klik "Mulai Rekam" saat rapat dimulai';
+                visualizer.classList.remove('recording-active');
+                micIcon.className = 'w-5 h-5 text-slate-400';
+                micRing.className = 'w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center relative';
+            }
+        }
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                elapsedSeconds++;
+                const hrs = String(Math.floor(elapsedSeconds / 3600)).padStart(2, '0');
+                const mins = String(Math.floor((elapsedSeconds % 3600) / 60)).padStart(2, '0');
+                const secs = String(elapsedSeconds % 60).padStart(2, '0');
+                document.getElementById('recordingTimer').textContent = `${hrs}:${mins}:${secs}`;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            clearInterval(timerInterval);
+        }
+
+        function updateWordCount() {
+            const text = document.getElementById('rawTranscript').value.trim();
+            const count = text ? text.split(/\s+/).length : 0;
+            document.getElementById('wordCountBadge').textContent = `${count} kata`;
+        }
+
+        function openClearTranscriptModal() {
+            const currentText = document.getElementById('rawTranscript').value.trim();
+            if (!currentText && elapsedSeconds === 0) {
+                showToast('Kotak transkrip rekaman sudah kosong.', 'info');
+                return;
+            }
+            const modal = document.getElementById('clearTranscriptModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeClearTranscriptModal() {
+            const modal = document.getElementById('clearTranscriptModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmClearTranscript() {
+            if (isRecording) {
+                stopRecording();
+            }
+            elapsedSeconds = 0;
+            document.getElementById('recordingTimer').textContent = '00:00:00';
+            document.getElementById('rawTranscript').value = '';
+            document.getElementById('interimBox').classList.add('hidden');
+            document.getElementById('interimText').textContent = 'Mendengarkan...';
+
+            appState.transcript = '';
+            updateWordCount();
+            saveToLocalStorage();
+            closeClearTranscriptModal();
+            showToast('Teks transkrip rekaman dan timer berhasil dibersihkan.', 'success');
+        }
+
+        function capitalizeFirstLetter(str) {
+            return str ? str.charAt(0).toUpperCase() + str.slice(1) : '';
+        }
+
+        // =========================================================================
+        // 4. SIMULASI CONTOH RAPAT (UNTUK PENGUJIAN INSTAN)
+        // =========================================================================
+        function loadSampleMeeting() {
+            appState.title = 'Rapat Koordinasi Peluncuran Layanan Digital & Evaluasi Anggaran Q4';
+            appState.location = 'Ruang Rapat Utama Lt. 3 & Zoom Meeting';
+            appState.chair = 'Budi Santoso, S.T., M.M. (Kepala Divisi Operasional)';
+            appState.secretary = 'Siti Aminah, S.Kom.';
+            appState.participants = [
+                'Budi Santoso (Kadiv Operasional)',
+                'Rina Wijaya (Manajer Keuangan)',
+                'Andi Pratama (Lead IT Developer)',
+                'Dewi Lestari (Koordinator Pemasaran)',
+                'Siti Aminah (Notula)'
+            ];
+
+            document.getElementById('metaTitle').value = appState.title;
+            document.getElementById('metaLocation').value = appState.location;
+            document.getElementById('metaChair').value = appState.chair;
+            document.getElementById('metaSecretary').value = appState.secretary;
+            renderParticipants();
+
+            const sampleTranscript = `Selamat pagi Bapak dan Ibu sekalian, terima kasih sudah hadir tepat waktu pada rapat koordinasi hari ini. Agenda utama kita adalah mengevaluasi serapan anggaran kuartal keempat sekaligus memastikan kesiapan peluncuran portal layanan pelanggan versi terbaru. Pertama saya persilakan Pak Andi dari tim IT untuk memaparkan progres teknis. Terima kasih Pak Budi. Untuk pengembangan portal versi terbaru saat ini sudah mencapai 95 persen dan seluruh modul pembayaran telah lulus uji keamanan. Namun kita masih membutuhkan waktu tiga hari ke depan untuk uji beban server agar tidak terjadi kendala saat trafik tinggi. Baik, terima kasih Pak Andi. Selanjutnya Ibu Rina silakan sampaikan laporan anggaran. Terima kasih Pak. Serapan anggaran divisi operasional hingga minggu ini berada di angka 78 persen. Masih tersedia sisa dana operasional sebesar 45 juta rupiah yang dapat dialokasikan untuk penambahan kapasitas cloud server dan kampanye peluncuran. Bagus sekali. Dari sisi pemasaran, Ibu Dewi bagaimana persiapannya? Untuk materi promosi media sosial dan siaran pers sudah siap 100 persen Pak, tinggal menunggu tanggal pasti peluncuran resmi agar bisa langsung dipublikasikan. Baik, berdasarkan laporan seluruh unit kerja, kita sepakati bersama bahwa peluncuran resmi portal layanan pelanggan akan dilaksanakan pada tanggal 25 bulan ini. Kita juga menyetujui pengalokasian dana sebesar 25 juta rupiah untuk peningkatan kapasitas server dan 20 juta rupiah untuk promosi digital. Sebagai tindak lanjut, Pak Andi ditugaskan menyelesaikan uji beban server dan peningkatan kapasitas cloud paling lambat tanggal 20 bulan ini. Ibu Rina diminta memproses pencairan anggaran tersebut maksimal hari Jumat minggu ini. Sedangkan Ibu Dewi bertugas menjadwalkan publikasi kampanye peluncuran mulai tanggal 22. Demikian rapat hari ini, terima kasih atas kerja sama Bapak dan Ibu semua.`;
+
+            document.getElementById('rawTranscript').value = sampleTranscript;
+            appState.transcript = sampleTranscript;
+            updateWordCount();
+            syncDocumentPreview();
+            saveToLocalStorage();
+            showToast('Contoh data rapat berhasil dimuat. Klik "Selesai & Ramu Notulen Otomatis"!', 'success');
+        }
+
+        // =========================================================================
+        // 5. PERAMUAN NOTULEN OTOMATIS (AI GEMINI + FALLBACK ANALISIS LOKAL)
+        // =========================================================================
+        async function processAndGenerateMinutes() {
+            if (isRecording) {
+                stopRecording();
+            }
+
+            const rawText = document.getElementById('rawTranscript').value.trim();
+            if (rawText.length < 20) {
+                showToast('Teks transkrip terlalu singkat. Rekam suara atau masukkan catatan rapat minimal beberapa kalimat.', 'warning');
+                document.getElementById('rawTranscript').focus();
+                return;
+            }
+
+            const btn = document.getElementById('btnGenerateMinutes');
+            const loadingBanner = document.getElementById('aiLoadingBanner');
+
+            btn.disabled = true;
+            btn.classList.add('opacity-70', 'cursor-wait');
+            loadingBanner.classList.remove('hidden');
+
+            try {
+                let structuredResult = null;
+
+                if (apiKey) {
+                    structuredResult = await callGeminiMinutesStructurer(rawText);
+                }
+
+                if (!structuredResult) {
+                    // Simulasi jeda pemrosesan natural jika menggunakan engine lokal
+                    await new Promise(resolve => setTimeout(resolve, 650));
+                    structuredResult = localSmartMinutesExtractor(rawText);
+                }
+
+                renderStructuredMinutes(structuredResult);
+                saveToLocalStorage();
+                showToast('Notulen resmi berhasil diramu secara otomatis!', 'success');
+
+                // Gulir mulus ke dokumen hasil di perangkat mobile
+                if (window.innerWidth < 1024) {
+                    document.getElementById('minutesDocument').scrollIntoView({ behavior: 'smooth' });
+                }
+            } catch (err) {
+                const fallbackData = localSmartMinutesExtractor(rawText);
+                renderStructuredMinutes(fallbackData);
+                saveToLocalStorage();
+                showToast('Notulen berhasil diramu menggunakan analisis cerdas lokal.', 'success');
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('opacity-70', 'cursor-wait');
+                loadingBanner.classList.add('hidden');
+            }
+        }
+
+        async function callGeminiMinutesStructurer(transcriptText) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            const systemPrompt = `Anda adalah seorang Notula Profesional berbahasa Indonesia yang sangat teliti dan baku. Tugas Anda adalah mengubah transkrip mentah rapat menjadi struktur notulen resmi. Balas HANYA dalam format JSON valid dengan struktur berikut:
+{
+  "summary": "Paragraf ringkasan eksekutif rapat (2-4 kalimat baku)",
+  "discussion": ["Poin diskusi 1", "Poin diskusi 2"],
+  "decisions": ["Keputusan rapat 1", "Keputusan rapat 2"],
+  "actionItems": [
+    { "task": "Deskripsi tugas", "pic": "Nama penanggung jawab", "deadline": "Target waktu" }
+  ]
+}`;
+
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [{
+                            text: `Judul Rapat: ${appState.title || 'Rapat Koordinasi'}\nPeserta: ${appState.participants.join(', ') || '-'}\n\nTranskrip Rapat:\n${transcriptText}`
+                        }]
+                    }],
+                    systemInstruction: {
+                        parts: [{ text: systemPrompt }]
+                    },
+                    generationConfig: {
+                        responseMimeType: "application/json"
+                    }
+                })
+            });
+
+            if (!response.ok) return null;
+            const data = await response.json();
+            const textOutput = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!textOutput) return null;
+            return JSON.parse(textOutput);
+        }
+
+        // Mesin Ekstraksi Heuristik Cerdas Berbahasa Indonesia (Bekerja 100% Offline / Tanpa API Key)
+        function localSmartMinutesExtractor(text) {
+            const cleanText = text.replace(/\s+/g, ' ').trim();
+            const rawSentences = cleanText
+                .split(/(?<=[.!?])\s+/)
+                .map(s => s.trim())
+                .filter(s => s.length > 10);
+
+            // Hapus kalimat pembuka/penutup basa-basi murni untuk inti pembahasan
+            const greetingRegex = /^(selamat pagi|selamat siang|selamat sore|assalamualaikum|terima kasih sudah hadir|demikian rapat hari ini)/i;
+            const substantiveSentences = rawSentences.filter(s => !greetingRegex.test(s));
+            const workingPool = substantiveSentences.length > 0 ? substantiveSentences : rawSentences;
+
+            // 1. Ringkasan Eksekutif
+            const topicHint = appState.title ? `Rapat membahas mengenai ${appState.title}. ` : '';
+            const introSummary = workingPool.slice(0, 2).join(' ');
+            const summary = `${topicHint}${introSummary}`.trim();
+
+            // 2. Klasifikasi Kalimat berdasarkan Kata Kunci Bahasa Indonesia
+            const decisionKeywords = /(disepakati|sepakat|menyetujui|disetujui|diputuskan|keputusan|ditetapkan|final|resmi dilaksanakan|mengalokasikan)/i;
+            const actionKeywords = /(ditugaskan|diminta|bertugas|tindak lanjut|paling lambat|maksimal|target|deadline|menyelesaikan|memproses|menjadwalkan|segera)/i;
+
+            const decisions = [];
+            const actionItems = [];
+            const discussion = [];
+
+            workingPool.forEach(sentence => {
+                if (actionKeywords.test(sentence)) {
+                    // Ekstrak PIC (Pak/Ibu/Sdr + Nama)
+                    const picMatch = sentence.match(/\b(Pak|Bapak|Ibu|Sdr|Sdri|Tim|Divisi)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/);
+                    const pic = picMatch ? `${picMatch[1]} ${picMatch[2]}` : (appState.participants[0] || 'Tim Terkait');
+
+                    // Ekstrak Tenggat Waktu
+                    const timeMatch = sentence.match(/(paling lambat[^.,;]+|maksimal[^.,;]+|mulai tanggal[^.,;]+|minggu ini|bulan ini|tanggal\s+\d+[^.,;]*)/i);
+                    const deadline = timeMatch ? capitalizeFirstLetter(timeMatch[0].trim()) : 'Sesuai Jadwal Rapat';
+
+                    actionItems.push({
+                        task: sentence,
+                        pic: pic,
+                        deadline: deadline
+                    });
+                } else if (decisionKeywords.test(sentence)) {
+                    decisions.push(sentence);
+                } else {
+                    discussion.push(sentence);
+                }
+            });
+
+            // Pastikan setiap bagian selalu terisi proporsional
+            if (discussion.length === 0) {
+                discussion.push(...workingPool.slice(0, Math.min(4, workingPool.length)));
+            }
+            if (decisions.length === 0) {
+                decisions.push('Seluruh peserta rapat menyetujui poin-poin pemaparan dan koordinasi yang telah dibahas untuk segera ditindaklanjuti.');
+            }
+            if (actionItems.length === 0) {
+                actionItems.push({
+                    task: 'Melakukan koordinasi lanjutan dan pelaporan progres hasil rapat kepada pimpinan rapat.',
+                    pic: appState.chair || 'Seluruh Peserta Rapat',
+                    deadline: 'Pertemuan Berikutnya'
+                });
+            }
+
+            return {
+                summary,
+                discussion: discussion.slice(0, 8),
+                decisions,
+                actionItems
+            };
+        }
+
+        function renderStructuredMinutes(data) {
+            appState.minutes = {
+                isGenerated: true,
+                summary: data.summary || '',
+                discussion: data.discussion || [],
+                decisions: data.decisions || [],
+                actionItems: data.actionItems || []
+            };
+
+            const badge = document.getElementById('docStatusBadge');
+            badge.textContent = 'Notulen Terverifikasi';
+            badge.className = 'inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 no-print';
+
+            document.getElementById('secSummary').innerHTML = `<p>${escapeHtml(data.summary)}</p>`;
+
+            document.getElementById('secDiscussion').innerHTML = `
+                <ul class="list-disc pl-5 space-y-1.5">
+                    ${data.discussion.map(item => `<li>${escapeHtml(item)}</li>`).join('')}
+                </ul>
+            `;
+
+            document.getElementById('secDecisions').innerHTML = `
+                <ol class="list-decimal pl-5 space-y-1.5 font-medium">
+                    ${data.decisions.map(item => `<li>${escapeHtml(item)}</li>`).join('')}
+                </ol>
+            `;
+
+            const tbody = document.getElementById('actionItemsBody');
+            tbody.innerHTML = data.actionItems.map((row, idx) => `
+                <tr>
+                    <td class="py-2.5 px-3 text-center font-medium text-slate-700 border-r border-slate-200">${idx + 1}</td>
+                    <td contenteditable="true" class="py-2.5 px-3 text-slate-800 border-r border-slate-200 outline-none focus:bg-blue-50/40">${escapeHtml(row.task)}</td>
+                    <td contenteditable="true" class="py-2.5 px-3 font-medium text-slate-800 border-r border-slate-200 outline-none focus:bg-blue-50/40">${escapeHtml(row.pic)}</td>
+                    <td contenteditable="true" class="py-2.5 px-3 text-slate-700 outline-none focus:bg-blue-50/40">${escapeHtml(row.deadline)}</td>
+                    <td class="py-2.5 px-2 text-center no-print">
+                        <button type="button" onclick="removeActionRow(this)" class="text-slate-400 hover:text-red-600 transition" title="Hapus baris">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+
+            lucide.createIcons();
+            syncDocumentPreview();
+        }
+
+        // =========================================================================
+        // 6. MANAJEMEN BARIS TABEL TINDAK LANJUT (ACTION ITEMS)
+        // =========================================================================
+        function addActionItemRow() {
+            const tbody = document.getElementById('actionItemsBody');
+            const rowCount = tbody.querySelectorAll('tr').length + 1;
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="py-2.5 px-3 text-center font-medium text-slate-700 border-r border-slate-200">${rowCount}</td>
+                <td contenteditable="true" class="py-2.5 px-3 text-slate-800 border-r border-slate-200 outline-none focus:bg-blue-50/40">Tulis rencana tindak lanjut baru...</td>
+                <td contenteditable="true" class="py-2.5 px-3 font-medium text-slate-800 border-r border-slate-200 outline-none focus:bg-blue-50/40">Nama PIC</td>
+                <td contenteditable="true" class="py-2.5 px-3 text-slate-700 outline-none focus:bg-blue-50/40">Target Waktu</td>
+                <td class="py-2.5 px-2 text-center no-print">
+                    <button type="button" onclick="removeActionRow(this)" class="text-slate-400 hover:text-red-600 transition" title="Hapus baris">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+            lucide.createIcons();
+            saveToLocalStorage();
+        }
+
+        function removeActionRow(btn) {
+            const tbody = document.getElementById('actionItemsBody');
+            if (tbody.querySelectorAll('tr').length <= 1) {
+                showToast('Minimal harus terdapat 1 baris pada tabel tindak lanjut.', 'warning');
+                return;
+            }
+            btn.closest('tr').remove();
+            // Penomoran ulang
+            tbody.querySelectorAll('tr').forEach((row, index) => {
+                row.firstElementChild.textContent = index + 1;
+            });
+            saveToLocalStorage();
+        }
+
+        // =========================================================================
+        // 7 & 8. EKSPOR DOKUMEN: SALIN TEKS & UNDUH MICROSOFT WORD (.DOC)
+        // =========================================================================
+        function buildPlainTextMinutes() {
+            const title = document.getElementById('docTitle').textContent.trim();
+            const date = document.getElementById('docDate').textContent.trim();
+            const time = document.getElementById('docTime').textContent.trim();
+            const location = document.getElementById('docLocation').textContent.trim();
+            const chair = document.getElementById('docChair').textContent.trim();
+            const secretary = document.getElementById('docSecretary').textContent.trim();
+            const participants = document.getElementById('docParticipants').textContent.trim();
+
+            const summary = document.getElementById('secSummary').innerText.trim();
+            const discussion = Array.from(document.querySelectorAll('#secDiscussion li')).map(li => `• ${li.innerText.trim()}`).join('\n') || document.getElementById('secDiscussion').innerText.trim();
+            const decisions = Array.from(document.querySelectorAll('#secDecisions li')).map((li, i) => `${i + 1}. ${li.innerText.trim()}`).join('\n') || document.getElementById('secDecisions').innerText.trim();
+
+            const actionRows = Array.from(document.querySelectorAll('#actionItemsBody tr')).map(tr => {
+                const cells = tr.querySelectorAll('td');
+                return `${cells[0]?.innerText.trim()}. ${cells[1]?.innerText.trim()} | PIC: ${cells[2]?.innerText.trim()} | Target: ${cells[3]?.innerText.trim()}`;
+            }).join('\n');
+
+            return `NOTULEN RAPAT RESMI
+====================================================
+Judul Rapat    : ${title}
+Hari / Tanggal : ${date}
+Waktu          : ${time}
+Tempat / Media : ${location}
+Pimpinan Rapat : ${chair}
+Notula         : ${secretary}
+Peserta Hadir  : ${participants}
+====================================================
+
+A. RINGKASAN EKSEKUTIF / POKOK BAHASAN
+${summary}
+
+B. POIN-POIN DISKUSI UTAMA
+${discussion}
+
+C. KEPUTUSAN & KESEPAKATAN RAPAT
+${decisions}
+
+D. TINDAK LANJUT / ACTION ITEMS
+${actionRows}
+`;
+        }
+
+        function copyMinutesToClipboard() {
+            const text = buildPlainTextMinutes();
+            const tempTextarea = document.createElement('textarea');
+            tempTextarea.value = text;
+            tempTextarea.style.position = 'fixed';
+            tempTextarea.style.left = '-9999px';
+            document.body.appendChild(tempTextarea);
+            tempTextarea.select();
+
+            try {
+                document.execCommand('copy');
+                showToast('Seluruh teks notulen berhasil disalin ke clipboard!', 'success');
+            } catch (err) {
+                showToast('Gagal menyalin teks. Silakan blok teks dokumen secara manual.', 'error');
+            } finally {
+                document.body.removeChild(tempTextarea);
+            }
+        }
+
+        function exportToWordDoc() {
+            const title = document.getElementById('docTitle').textContent.trim();
+            const date = document.getElementById('docDate').textContent.trim();
+            const time = document.getElementById('docTime').textContent.trim();
+            const location = document.getElementById('docLocation').textContent.trim();
+            const chair = document.getElementById('docChair').textContent.trim();
+            const secretary = document.getElementById('docSecretary').textContent.trim();
+            const participants = document.getElementById('docParticipants').textContent.trim();
+
+            const summaryHtml = document.getElementById('secSummary').innerHTML;
+            const discussionHtml = document.getElementById('secDiscussion').innerHTML;
+            const decisionsHtml = document.getElementById('secDecisions').innerHTML;
+
+            const actionRowsHtml = Array.from(document.querySelectorAll('#actionItemsBody tr')).map(tr => {
+                const cells = tr.querySelectorAll('td');
+                return `
+                    <tr>
+                        <td style="border:1px solid #333; padding:6px; text-align:center;">${cells[0]?.innerHTML || ''}</td>
+                        <td style="border:1px solid #333; padding:6px;">${cells[1]?.innerHTML || ''}</td>
+                        <td style="border:1px solid #333; padding:6px;">${cells[2]?.innerHTML || ''}</td>
+                        <td style="border:1px solid #333; padding:6px;">${cells[3]?.innerHTML || ''}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const docHtml = `
+                <html xmlns:o='urn:schemas-microsoft-com:office:office'
+                      xmlns:w='urn:schemas-microsoft-com:office:word'
+                      xmlns='http://www.w3.org/TR/REC-html40'>
+                <head><meta charset='utf-8'><title>${escapeHtml(title)}</title></head>
+                <body style="font-family: 'Calibri', 'Arial', sans-serif; font-size: 11pt; color: #111; line-height: 1.5;">
+                    <div style="text-align:center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 16px;">
+                        <p style="margin:0; font-size:10pt; font-weight:bold; letter-spacing:1px;">NOTULEN RAPAT RESMI</p>
+                        <h2 style="margin:4px 0 0 0; font-size:14pt;">${escapeHtml(title)}</h2>
+                    </div>
+
+                    <table style="width:100%; border-collapse:collapse; margin-bottom:18px; font-size:10.5pt;">
+                        <tr><td style="width:150px; font-weight:bold; padding:3px 0;">Hari / Tanggal</td><td>: ${escapeHtml(date)}</td></tr>
+                        <tr><td style="font-weight:bold; padding:3px 0;">Waktu</td><td>: ${escapeHtml(time)}</td></tr>
+                        <tr><td style="font-weight:bold; padding:3px 0;">Tempat / Media</td><td>: ${escapeHtml(location)}</td></tr>
+                        <tr><td style="font-weight:bold; padding:3px 0;">Pimpinan Rapat</td><td>: ${escapeHtml(chair)}</td></tr>
+                        <tr><td style="font-weight:bold; padding:3px 0;">Notula</td><td>: ${escapeHtml(secretary)}</td></tr>
+                        <tr><td style="font-weight:bold; padding:3px 0; vertical-align:top;">Peserta Hadir</td><td>: ${escapeHtml(participants)}</td></tr>
+                    </table>
+
+                    <h3 style="font-size:11.5pt; border-bottom:1px solid #999; padding-bottom:3px;">A. RINGKASAN EKSEKUTIF / POKOK BAHASAN</h3>
+                    <div>${summaryHtml}</div>
+
+                    <h3 style="font-size:11.5pt; border-bottom:1px solid #999; padding-bottom:3px; margin-top:14px;">B. POIN-POIN DISKUSI UTAMA</h3>
+                    <div>${discussionHtml}</div>
+
+                    <h3 style="font-size:11.5pt; border-bottom:1px solid #999; padding-bottom:3px; margin-top:14px;">C. KEPUTUSAN & KESEPAKATAN RAPAT</h3>
+                    <div>${decisionsHtml}</div>
+
+                    <h3 style="font-size:11.5pt; border-bottom:1px solid #999; padding-bottom:3px; margin-top:14px;">D. TINDAK LANJUT / ACTION ITEMS</h3>
+                    <table style="width:100%; border-collapse:collapse; font-size:10.5pt; margin-top:8px;">
+                        <thead>
+                            <tr style="background-color:#f0f0f0;">
+                                <th style="border:1px solid #333; padding:6px; width:40px;">No</th>
+                                <th style="border:1px solid #333; padding:6px;">Rencana Tindak Lanjut</th>
+                                <th style="border:1px solid #333; padding:6px; width:150px;">Penanggung Jawab</th>
+                                <th style="border:1px solid #333; padding:6px; width:130px;">Target Waktu</th>
+                            </tr>
+                        </thead>
+                        <tbody>${actionRowsHtml}</tbody>
+                    </table>
+
+                    <table style="width:100%; margin-top:40px; text-align:center; font-size:10.5pt;">
+                        <tr>
+                            <td style="width:50%;">Mengetahui,<br><strong>Pimpinan Rapat</strong><br><br><br><br><u>${escapeHtml(chair !== '-' ? chair : '....................................')}</u></td>
+                            <td style="width:50%;">Dibuat oleh,<br><strong>Notula Rapat</strong><br><br><br><br><u>${escapeHtml(secretary !== '-' ? secretary : '....................................')}</u></td>
+                        </tr>
+                    </table>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
+            const url = URL.createObjectURL(blob);
+            const downloadLink = document.createElement('a');
+            const safeFilename = (appState.title.trim() || 'Notulen_Rapat').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+            downloadLink.href = url;
+            downloadLink.download = `${safeFilename}.doc`;
+            document.body.appendChild(downloadLink);
+            downloadLink.click();
+            document.body.removeChild(downloadLink);
+            URL.revokeObjectURL(url);
+
+            showToast('File Microsoft Word (.doc) berhasil diunduh!', 'success');
+        }
+
+        // =========================================================================
+        // 8B. INTEGRASI GOOGLE APPS SCRIPT & SIMPAN KE GOOGLE DOCS
+        // =========================================================================
+        function getActiveGDocsUrl() {
+            const customUrl = (localStorage.getItem(GDOCS_URL_STORAGE_KEY) || '').trim();
+            return customUrl || DEFAULT_GDOCS_WEBAPP_URL.trim();
+        }
+
+        function loadGDocsSettings() {
+            try {
+                const savedUrl = getActiveGDocsUrl();
+                const inputEl = document.getElementById('gdocsWebAppUrl');
+                const dotEl = document.getElementById('gdocsConnectedDot');
+                if (inputEl) inputEl.value = savedUrl;
+                if (dotEl) {
+                    if (savedUrl && savedUrl.startsWith('https://script.google.com/')) {
+                        dotEl.classList.remove('hidden');
+                    } else {
+                        dotEl.classList.add('hidden');
+                    }
+                }
+            } catch (e) {
+                console.warn('Gagal memuat pengaturan Google Docs:', e);
+            }
+        }
+
+        function openGDocsModal() {
+            loadGDocsSettings();
+            const modal = document.getElementById('gdocsModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeGDocsModal() {
+            const modal = document.getElementById('gdocsModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveGDocsUrl() {
+            const inputEl = document.getElementById('gdocsWebAppUrl');
+            const url = inputEl.value.trim();
+
+            if (!url) {
+                localStorage.removeItem(GDOCS_URL_STORAGE_KEY);
+                loadGDocsSettings();
+                closeGDocsModal();
+                showToast(DEFAULT_GDOCS_WEBAPP_URL ? 'Kembali menggunakan URL bawaan aplikasi.' : 'URL Web App Google Docs dihapus.', 'info');
+                return;
+            }
+
+            if (!url.startsWith('https://script.google.com/')) {
+                showToast('URL tidak valid. Pastikan URL diawali dengan https://script.google.com/', 'warning');
+                return;
+            }
+
+            localStorage.setItem(GDOCS_URL_STORAGE_KEY, url);
+            loadGDocsSettings();
+            closeGDocsModal();
+            showToast('URL Web App Google Docs berhasil disimpan!', 'success');
+        }
+
+        async function testGDocsConnection() {
+            const url = document.getElementById('gdocsWebAppUrl').value.trim();
+            if (!url || !url.startsWith('https://script.google.com/')) {
+                showToast('Masukkan URL Web App Apps Script yang valid terlebih dahulu.', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('btnTestGDocs');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<span class="inline-block w-3.5 h-3.5 border-2 border-slate-400 border-t-blue-600 rounded-full animate-spin"></span><span>Menguji...</span>`;
+
+            try {
+                await fetch(url, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ action: 'ping', timestamp: new Date().toISOString() })
+                });
+                showToast('Koneksi ke server Google Apps Script berhasil dijangkau!', 'success');
+            } catch (error) {
+                showToast(`Gagal menjangkau server: ${error.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+                lucide.createIcons();
+            }
+        }
+
+        async function saveToGoogleDocs() {
+            const webAppUrl = getActiveGDocsUrl();
+            if (!webAppUrl) {
+                showToast('Silakan atur URL Web App Google Apps Script terlebih dahulu.', 'info');
+                openGDocsModal();
+                return;
+            }
+
+            const btn = document.getElementById('btnSaveGoogleDocs');
+            const btnText = document.getElementById('btnSaveGoogleDocsText');
+            btn.disabled = true;
+            btn.classList.add('opacity-60', 'cursor-wait');
+            btnText.textContent = 'Menyimpan ke Docs...';
+
+            const actionRows = Array.from(document.querySelectorAll('#actionItemsBody tr')).map(tr => {
+                const cells = tr.querySelectorAll('td');
+                return {
+                    tugas: cells[1]?.innerText.trim() || '-',
+                    pic: cells[2]?.innerText.trim() || '-',
+                    tenggat: cells[3]?.innerText.trim() || '-'
+                };
+            });
+
+            const payload = {
+                judul: appState.title.trim() || 'Notulen Rapat',
+                tanggal: formatIndonesianDate(appState.date),
+                waktu: appState.time ? `${appState.time} WIB` : '-',
+                lokasi: appState.location.trim() || '-',
+                pimpinan: appState.chair.trim() || '-',
+                notula: appState.secretary.trim() || '-',
+                peserta: appState.participants.length > 0 ? appState.participants.join(', ') : '-',
+                ringkasan: document.getElementById('secSummary').innerText.trim(),
+                diskusi: document.getElementById('secDiscussion').innerText.trim(),
+                keputusan: document.getElementById('secDecisions').innerText.trim(),
+                tindakLanjut: actionRows,
+                transkrip: document.getElementById('rawTranscript').value.trim()
+            };
+
+            try {
+                const response = await fetch(webAppUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                if (result.status === 'success') {
+                    const banner = document.getElementById('gdocsResultBanner');
+                    const titleEl = document.getElementById('gdocsResultTitle');
+                    const linkEl = document.getElementById('gdocsOpenLink');
+
+                    titleEl.textContent = result.namaFile || 'Notulen Tersimpan di Google Docs';
+                    linkEl.href = result.url;
+                    banner.classList.remove('hidden');
+
+                    showToast('Notulen berhasil disimpan ke Google Docs!', 'success');
+                } else {
+                    showToast(`Gagal menyimpan ke Google Docs: ${result.message || 'Kesalahan skrip'}`, 'error');
+                }
+            } catch (err) {
+                showToast(`Terjadi kesalahan jaringan saat mengirim ke Google Docs: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('opacity-60', 'cursor-wait');
+                btnText.textContent = 'Simpan ke Google Docs';
+            }
+        }
+
+        // =========================================================================
+        // 9. PENYIMPANAN LOKAL (AUTO-SAVE) & RESET RAPAT BARU
+        // =========================================================================
+        function saveToLocalStorage() {
+            try {
+                const draftPayload = {
+                    ...appState,
+                    domSummary: document.getElementById('secSummary').innerHTML,
+                    domDiscussion: document.getElementById('secDiscussion').innerHTML,
+                    domDecisions: document.getElementById('secDecisions').innerHTML,
+                    domActionBody: document.getElementById('actionItemsBody').innerHTML
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(draftPayload));
+
+                const badge = document.getElementById('autoSaveBadge');
+                if (badge) {
+                    badge.classList.remove('hidden');
+                    badge.classList.add('inline-flex');
+                }
+            } catch (e) {
+                console.warn('Gagal menyimpan draft otomatis:', e);
+            }
+        }
+
+        function loadFromLocalStorage() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (!saved) return;
+
+                const parsed = JSON.parse(saved);
+                appState = { ...appState, ...parsed };
+
+                document.getElementById('metaTitle').value = appState.title || '';
+                if (appState.date) document.getElementById('metaDate').value = appState.date;
+                if (appState.time) document.getElementById('metaTime').value = appState.time;
+                document.getElementById('metaLocation').value = appState.location || '';
+                document.getElementById('metaChair').value = appState.chair || '';
+                document.getElementById('metaSecretary').value = appState.secretary || '';
+                document.getElementById('rawTranscript').value = appState.transcript || '';
+
+                renderParticipants();
+                updateWordCount();
+
+                if (parsed.minutes?.isGenerated) {
+                    const badge = document.getElementById('docStatusBadge');
+                    badge.textContent = 'Notulen Terverifikasi';
+                    badge.className = 'inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 no-print';
+
+                    if (parsed.domSummary) document.getElementById('secSummary').innerHTML = parsed.domSummary;
+                    if (parsed.domDiscussion) document.getElementById('secDiscussion').innerHTML = parsed.domDiscussion;
+                    if (parsed.domDecisions) document.getElementById('secDecisions').innerHTML = parsed.domDecisions;
+                    if (parsed.domActionBody) document.getElementById('actionItemsBody').innerHTML = parsed.domActionBody;
+                    lucide.createIcons();
+                }
+            } catch (e) {
+                console.warn('Gagal memuat draft sebelumnya:', e);
+            }
+        }
+
+        function openResetModal() {
+            const modal = document.getElementById('resetModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeResetModal() {
+            const modal = document.getElementById('resetModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmResetApp() {
+            if (isRecording) stopRecording();
+            elapsedSeconds = 0;
+            document.getElementById('recordingTimer').textContent = '00:00:00';
+
+            localStorage.removeItem(STORAGE_KEY);
+            appState = {
+                title: '',
+                date: '',
+                time: '',
+                location: '',
+                chair: '',
+                secretary: '',
+                participants: [],
+                transcript: '',
+                minutes: {
+                    isGenerated: false,
+                    summary: '',
+                    discussion: [],
+                    decisions: [],
+                    actionItems: []
+                }
+            };
+
+            document.getElementById('metaTitle').value = '';
+            document.getElementById('metaLocation').value = '';
+            document.getElementById('metaChair').value = '';
+            document.getElementById('metaSecretary').value = '';
+            document.getElementById('rawTranscript').value = '';
+            initDefaultDateTime();
+            renderParticipants();
+            updateWordCount();
+
+            const badge = document.getElementById('docStatusBadge');
+            badge.textContent = 'Draft Belum Diramu';
+            badge.className = 'inline-block text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 no-print';
+
+            document.getElementById('secSummary').innerHTML = `<p class="text-slate-400 italic">Ringkasan umum jalannya rapat dan latar belakang pembahasan akan muncul di sini setelah proses peramuan notulen selesai...</p>`;
+            document.getElementById('secDiscussion').innerHTML = `<ul class="list-disc pl-5 space-y-1.5 text-slate-400 italic"><li>Poin-poin pembahasan penting dari setiap peserta rapat akan dirangkum secara terstruktur di sini...</li></ul>`;
+            document.getElementById('secDecisions').innerHTML = `<ol class="list-decimal pl-5 space-y-1.5 text-slate-400 italic"><li>Daftar keputusan final yang disepakati bersama dalam rapat akan tercatat di sini...</li></ol>`;
+            document.getElementById('actionItemsBody').innerHTML = `
+                <tr>
+                    <td class="py-2.5 px-3 text-center text-slate-500 border-r border-slate-200">1</td>
+                    <td contenteditable="true" class="py-2.5 px-3 text-slate-400 italic border-r border-slate-200 outline-none focus:bg-blue-50/40">Belum ada rencana tindak lanjut</td>
+                    <td contenteditable="true" class="py-2.5 px-3 text-slate-400 italic border-r border-slate-200 outline-none focus:bg-blue-50/40">-</td>
+                    <td contenteditable="true" class="py-2.5 px-3 text-slate-400 italic outline-none focus:bg-blue-50/40">-</td>
+                    <td class="py-2.5 px-2 text-center no-print">
+                        <button type="button" onclick="removeActionRow(this)" class="text-slate-400 hover:text-red-600 transition" title="Hapus baris">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </td>
+                </tr>
+            `;
+
+            document.getElementById('gdocsResultBanner').classList.add('hidden');
+            syncDocumentPreview();
+            lucide.createIcons();
+            closeResetModal();
+            showToast('Lembar kerja telah dibersihkan untuk rapat baru.', 'success');
+        }
+
+        // =========================================================================
+        // 10. UTILITAS KEAMANAN TEKS & NOTIFIKASI TOAST
+        // =========================================================================
+        function escapeHtml(str) {
+            if (typeof str !== 'string') return '';
+            return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+
+            const styles = {
+                success: 'bg-emerald-900 text-white border-emerald-700',
+                error: 'bg-red-900 text-white border-red-700',
+                warning: 'bg-amber-900 text-white border-amber-700',
+                info: 'bg-slate-900 text-white border-slate-700'
+            };
+
+            const icons = {
+                success: 'check-circle',
+                error: 'x-circle',
+                warning: 'alert-triangle',
+                info: 'info'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium transition-all duration-300 translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i>
+                <span>${escapeHtml(message)}</span>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3800);
+        }
+    </script>
+</body>
+</html>
